@@ -1,0 +1,5 @@
+{
+  "name": "libframebroker-tests",
+  "private": true,
+  "scripts": { "test": "node run.js" }
+}

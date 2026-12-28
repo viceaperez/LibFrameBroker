@@ -1,0 +1,9 @@
+## Interface: 16001, 11509
+## Title: Lib: FrameBroker-1.0
+## Notes: Shared window placement for addons: an addon registers its frame, the library places it and remembers the spot.
+## Author: Vichaoss
+## Version: 0.3
+## X-License: MIT
+
+Libs\LibStub\LibStub.lua
+LibFrameBroker-1.0\lib.xml

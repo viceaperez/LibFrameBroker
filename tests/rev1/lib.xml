@@ -1,0 +1,5 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+	<Script file="LibFrameBroker-1.0.lua"/>
+	<Script file="Drag.lua"/>
+	<Script file="Window.lua"/>
+</Ui>
