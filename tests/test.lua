@@ -370,6 +370,114 @@ do
   run(grip, "OnMouseDown", "LeftButton") check("no sizing when locked", S[f].moving, nil)
 end
 
+local function box(f) local l, b, w, h = rect(f) local u = S[UIParent].scale return l / u, b / u, w / u, h / u end
+local function same(what, anchor, f)
+  local a, b = { box(anchor) }, { box(f) }
+  for i, side in ipairs({ "left", "bottom", "width", "height" }) do check(what .. ": " .. side, a[i], b[i]) end
+end
+-- The nearest corner ------------------------------------------------------------------------------
+do
+  local U = 0.8 -- UIParent's scale
+  local function edges(f) local l, b, w, h = rect(f) return l / U, (b + h) / U, (l + w) / U, b / U end -- left, top, right, bottom
+  local function placed(id, spot, extra)
+    local db = spot or {}
+    local def = { corner = "NEAREST", storage = function() return db end }
+    for k, v in pairs(extra or {}) do def[k] = v end
+    local f, h = new("near." .. id, def)
+    h:AddDragHandle(f)
+    return f, h, db
+  end
+  -- A bag at the bottom right: grows up and to the left, whatever happens to it
+  local f, h, db = placed("bag")
+  check("in the middle: top left", (f:GetPoint()), "TOPLEFT") check("nothing saved", next(db), nil)
+  drag(f, f, 430, -260) -- now 880 to 980, 10 to 60 from the bottom
+  check("bottom right", db.corner, "BOTTOMRIGHT") check("x from there", db.x, -20) check("y from there", db.y, 15)
+  f:SetSize(300, 400)
+  local l, t, r, b = edges(f)
+  check("right edge stays", r, 980) check("bottom edge stays", b, 15) check("grew left", l, 680) check("grew up", t, 415)
+  f:SetSize(900, 590) h:Refresh() l, t, r, b = edges(f) -- (its middle is past the middle of the screen now)
+  check("growing chooses no other corner", (f:GetPoint()), "BOTTOMRIGHT") check("right edge", r, 980) check("bottom edge", b, 15)
+  h:SetScale(0.5) l, t, r, b = edges(f) check("nor does a scale", db.corner, "BOTTOMRIGHT") check("scaled: right", r, 980) check("scaled: bottom", b, 15)
+  h:SetScale(1) f:SetSize(100, 50)
+  -- Each corner after a drag, and by the addon's own report
+  drag(f, f, -800, 0) check("bottom left", db.corner, "BOTTOMLEFT") drag(f, f, 0, 400) check("top left", db.corner, "TOPLEFT")
+  drag(f, f, 700, 0) check("top right", db.corner, "TOPRIGHT")
+  shift(f, 0, -400, "CENTER") h:Moved() check("moved by the addon", db.corner, "BOTTOMRIGHT")
+  -- Around the middle
+  local g, k, spot = placed("middle")
+  drag(g, g, 0, 0) check("exactly the middle", spot.corner, "TOPLEFT")
+  for _ = 1, 20 do drag(g, g, 0, 0, "BOTTOMRIGHT") end check("and stays so", spot.corner, "TOPLEFT")
+  drag(g, g, 0.3, -0.3) check("rounding doesn't turn it over", spot.corner, "TOPLEFT")
+  drag(g, g, 2, -2) check("a real move does", spot.corner, "BOTTOMRIGHT")
+
+  -- The spot's own corner on loading, also when another is nearer now
+  local far = placed("saved", { corner = "TOPLEFT", x = 800, y = -500 })
+  check("the saved corner", (far:GetPoint()), "TOPLEFT") check("where it was saved", (edges(far)), 800)
+  -- A spot that names a side keeps it; the rest is the nearest. Nothing moves, then or when it grows.
+  local function lands(id, spot, corner, def)
+    local was = CreateFrame("Frame", nil, UIParent)
+    was:SetPoint(spot[1], UIParent, spot[2], spot[3], spot[4])
+    local w = placed(id, not def and spot, def and { default = spot })
+    for side = 1, 4 do check(id .. ": lands, side " .. side, (select(side, edges(w))), (select(side, edges(was)))) end
+    check(id .. ": corner", (w:GetPoint()), corner)
+    was:SetSize(260, 180) w:SetSize(260, 180) lib:Get("near." .. id):Refresh()
+    check(id .. ": after growing", (w:GetPoint()), corner)
+    for side = 1, 4 do check(id .. ": refreshed, side " .. side, (select(side, edges(w))), (select(side, edges(was)))) end
+  end
+  for _, def in ipairs({ false, true }) do
+    local tag = def and "default " or "old "
+    lands(tag .. "corner", { "BOTTOMRIGHT", "BOTTOMRIGHT", -30, 40 }, "BOTTOMRIGHT", def)
+    lands(tag .. "other corner", { "TOPRIGHT", "CENTER", -30, 40 }, "TOPRIGHT", def)
+    lands(tag .. "edge", { "RIGHT", "RIGHT", -10, -90 }, "BOTTOMRIGHT", def)
+    lands(tag .. "top", { "TOP", "TOP", 60, -20 }, "TOPRIGHT", def)
+    lands(tag .. "middle on a corner", { "CENTER", "BOTTOMRIGHT", -200, 150 }, "BOTTOMRIGHT", def)
+    lands(tag .. "centre", { "CENTER", "CENTER", -200, -100 }, "BOTTOMLEFT", def)
+  end
+
+  -- The grip holds the corner across from it, then the nearest is back
+  local z, zh, zdb = placed("sized", { corner = "BOTTOMRIGHT", x = -100, y = 100 })
+  local grip = zh:MakeResizable()
+  run(grip, "OnMouseDown", "LeftButton") check("sizing holds the other corner", (z:GetPoint()), "TOPLEFT")
+  S[z].w, S[z].h = 60, 40 run(grip, "OnMouseUp")
+  check("sizing chooses no other", zdb.corner, "BOTTOMRIGHT") check("size saved", zdb.w, 60)
+  local big, bh, bdb = placed("sized big", { corner = "BOTTOMRIGHT", x = -100, y = 100 })
+  grip = bh:MakeResizable({ corner = "TOPLEFT" })
+  run(grip, "OnMouseDown", "LeftButton") S[big].w, S[big].h = 850, 480 run(grip, "OnMouseUp")
+  l, t, r, b = edges(big) check("its middle is up and left now", l + r < 1000 and t + b > 600, true)
+  check("sizing it big chooses no other either", bdb.corner, "BOTTOMRIGHT")
+
+  -- The interface scale changes: the distance to the corner stays
+  drag(f, f, 0, 0) local dx, dy = db.x, db.y
+  S[UIParent].scale, S[UIParent].w, S[UIParent].h = 1, 800, 480 fire("UI_SCALE_CHANGED")
+  check("new interface scale: right", 800 - (f:GetLeft() + f:GetWidth()), -dx) check("new interface scale: bottom", f:GetBottom(), dy)
+  S[UIParent].scale, S[UIParent].w, S[UIParent].h = 0.8, 1000, 600 fire("UI_SCALE_CHANGED")
+
+  -- Unreadable places
+  local x, corner = db.x, db.corner
+  secret = true drag(f, f, -500, 300) secret = false
+  check("a secret drag saves nothing", db.x, x) check("nor a corner", db.corner, corner)
+  h:Refresh() check("back at the last one", (f:GetPoint()), corner)
+
+  -- Hub, anchors, a default beside another frame
+  local anchor = lib:GetAnchor("near.bag")
+  f:SetSize(200, 120) same("its anchor grows along", anchor, f)
+  local own, kept = { corner = "TOPLEFT", x = 40, y = -40 }, nil
+  lib:SetArbiter({ Place = function(_, who) if who == h then return own end end,
+    Moved = function(_, who, to) if who == h then kept = to return true end end })
+  check("the hub's corner", (f:GetPoint()), "TOPLEFT") f:SetSize(220, 120) check("grows from it", (edges(f)), 40)
+  drag(f, f, 700, 0) check("a new one for the hub", kept.corner, "TOPRIGHT") check("not for the addon", db.corner, corner)
+  lib:SetArbiter(nil) check("the addon's own again", (f:GetPoint()), corner)
+  local side, sh, sdb = placed("beside", nil, { default = { "BOTTOMRIGHT", "near.bag", "BOTTOMLEFT", -10, 0 } })
+  local right = select(3, edges(side))
+  side:SetSize(180, 90) check("beside: grows away", select(3, edges(side)), right)
+  drag(f, f, -30, 0) check("beside: follows", select(3, edges(side)), right - 30)
+  sh:SetScale(1.5) check("beside: scaling saves the nearest", sdb.corner, "BOTTOMRIGHT")
+  sh:SetScale(1) drag(side, side, -500, 300) check("beside: on its own", sdb.corner, "TOPLEFT")
+  sh:Reset() sh:SetScale(1.5) check("beside again: the nearest from there", sdb.corner, "BOTTOMRIGHT")
+  fight(true) drag(f, f, -700, 0) check("in combat too", db.corner, "BOTTOMLEFT") fight(false)
+  check("no error", errors[1], nil)
+end
+
 -- Combat ------------------------------------------------------------------------------------------
 do
   local f, h = new("fight.plain") f:Hide() h:AddDragHandle(f)
@@ -454,11 +562,6 @@ do
 end
 
 -- Anchors ----------------------------------------------------------------------------------------
-local function box(f) local l, b, w, h = rect(f) local u = S[UIParent].scale return l / u, b / u, w / u, h / u end
-local function same(what, anchor, f)
-  local a, b = { box(anchor) }, { box(f) }
-  for i, side in ipairs({ "left", "bottom", "width", "height" }) do check(what .. ": " .. side, a[i], b[i]) end
-end
 do
   check("no anchor for a stranger", lib:GetAnchor("a.nobody"), nil)
   local db = {}

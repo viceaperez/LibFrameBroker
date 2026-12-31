@@ -2,7 +2,11 @@
 
 Versions are X.Y: X is 0 until the first stable release, Y is the library revision (LibStub `MINOR`).
 
-## 0.3 (unreleased)
+## 0.4 (unreleased)
+- `corner = "NEAREST"`: a window that grows keeps the screen corner nearest to it. The player moving the window chooses it again;
+  growing, sizing and scaling don't.
+
+## 0.3
 - An addon that changes its frame's own scale while a hub's scale is in force gets the new one back when the hub lets go.
 
 ## 0.2 (unreleased)

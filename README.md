@@ -23,7 +23,10 @@ handle:SetLocked(true, true) -- locked, and clicks pass through
   `GetPoint()` values or as `left` / `top` are read as they are, so nobody loses a window by updating.
 - **Saved settings load after the files.** The library places every frame again at login. An addon that loads later, or that
   switches profile, calls `handle:Refresh()`.
-- **`corner`** (default `TOPLEFT`) is the part that stays put when the window changes size or scale.
+- **`corner`** (default `TOPLEFT`) is the part that stays put when the window changes size or scale. `"NEAREST"`: the
+  screen corner nearest to the window, chosen again each time the player moves it and saved with the spot. Good for a window that
+  grows with its contents, such as a bag. Needs revision 4: an older copy raises an error at `Register`, so an addon that
+  doesn't embed the library checks `Frames.revision >= 4` first.
 - **Scale:** use `handle:SetScale`. If the addon sets the frame's scale itself, call `handle:Refresh()` afterwards.
 - **Beside another window:** `default = { "TOPRIGHT", "Other.id", "TOPLEFT", -10, 0 }` follows a registered frame until the
   player drags this one. It is in the centre while the other isn't registered, or if the two lead back to each other.

@@ -10,7 +10,7 @@
 -- lock and resizing; Anchor.lua the anchors other frames can hang from; Notify.lua callbacks and previews; Window.lua
 -- showing, Escape and CreateWindow.
 
-local MAJOR, MINOR = "LibFrameBroker-1.0", 3 -- version 0.3: X.Y, Y = this revision (raise it with every change)
+local MAJOR, MINOR = "LibFrameBroker-1.0", 4 -- version 0.4: X.Y, Y = this revision (raise it with every change)
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 if not lib then
   -- An older or equal copy: its other files must not load either (they check _loading).
@@ -185,14 +185,44 @@ function Handle:GetRect()
   if left then return left * k, bottom * k, w * k, h * k end
 end
 
+-- With corner = "NEAREST" the kept corner is self._kept: the screen corner nearest to the frame. Drags choose it anew
+-- (_Keep), and a spot brings its own (_Place). Growing, sizing and scaling leave it alone.
+local MIDDLE = 0.5 -- UIParent units: this near the middle counts as TOP and LEFT, so rounding can't turn it over
+local function nearestCorner(x, y) -- the frame's middle, from the middle of the screen
+  return (y < -MIDDLE and "BOTTOM" or "TOP") .. (x > MIDDLE and "RIGHT" or "LEFT")
+end
+
+-- The corner a spot keeps: a side it names itself stays, so the size never matters; the rest is the nearest.
+local function cornerOfSpot(point, to, x, y)
+  local from, on = PARTS[point], PARTS[to]
+  local function side(axis, offset, screen)
+    if from[axis] ~= 0.5 then return from[axis] == 1 and huge or -huge end
+    return offset + (readable(screen) or 0) * (on[axis] - 0.5)
+  end
+  return nearestCorner(side(1, x, UIParent:GetWidth()), side(2, y, UIParent:GetHeight()))
+end
+
+-- The corner that stays put now
+function Handle:_KeptCorner()
+  if self._corner ~= "NEAREST" then return self._corner end
+  if not self._kept then
+    local left, bottom, w, h = self:GetRect()
+    local screenW, screenH = readable(UIParent:GetWidth(), UIParent:GetHeight())
+    if not (left and screenW) then return "TOPLEFT" end
+    self._kept = nearestCorner(left + (w - screenW) / 2, bottom + (h - screenH) / 2)
+  end
+  return self._kept
+end
+
 -- The spot the frame has on the screen now, or nil if it can't be read
 function Handle:GetSpot()
   local left, bottom, w, h = self:GetRect()
   local screenW, screenH = readable(UIParent:GetWidth(), UIParent:GetHeight())
   if not (left and screenW) then return nil end
-  local part = PARTS[self._corner]
+  local corner = self:_KeptCorner()
+  local part = PARTS[corner]
   local spot = {
-    corner = self._corner,
+    corner = corner,
     x = round(left + (w - screenW) * part[1]),
     y = round(bottom + (h - screenH) * part[2]),
   }
@@ -265,6 +295,7 @@ function Handle:_Place()
       local at, to, x, y = parse(spot)
       frame:ClearAllPoints()
       frame:SetPoint(at, anchor, to, x / k, y / k)
+      self._kept = nil
       self:_Follow()
       return true
     end
@@ -273,7 +304,8 @@ function Handle:_Place()
   local point, to, x, y, ours = parse(spot)
   if isDefault then ours = true end -- (a default is written in UIParent units, so the scale doesn't move it)
   if not ours then x, y = x * k, y * k end -- UIParent units from here on
-  local corner = self._corner
+  if self._corner == "NEAREST" then self._kept = cornerOfSpot(point, to, x, y) end
+  local corner = self:_KeptCorner()
   local w, h, screenW, screenH = readable(frame:GetWidth(), frame:GetHeight(), UIParent:GetWidth(), UIParent:GetHeight())
   if w and (point ~= corner or to ~= corner) then
     -- The same place, told from the corner that must stay put
@@ -306,7 +338,8 @@ end
 -- def.default   a spot, offsets in UIParent units; default { "CENTER", 0, 0 }. { "TOPRIGHT", "Other.id", "TOPLEFT", -10, 0 }
 --               sits beside another registered frame and follows it; in the centre until that one registers
 -- def.storage   function() return a table the library may fill and empty end, or { get = function, set = function }
--- def.corner    the corner that stays put when the size changes; default "TOPLEFT"
+-- def.corner    the corner that stays put when the size changes; default "TOPLEFT". "NEAREST" (since revision 4): the screen
+--               corner nearest to the frame, chosen again when the player moves it and saved with the spot
 -- def.fit       true: shrink the frame when it is bigger than the screen
 -- def.clamp     false: let it leave the screen
 -- def.escape    true: Escape closes it
@@ -315,7 +348,7 @@ end
 function lib:Register(def)
   if type(def) ~= "table" or type(def.id) ~= "string" or def.id == "" then error("Register: def.id must be a name", 2) end
   if self._records[def.id] then error("Register: \"" .. def.id .. "\" is already registered", 2) end
-  if def.corner ~= nil and not PARTS[def.corner] then error("Register: unknown corner " .. tostring(def.corner), 2) end
+  if def.corner ~= nil and def.corner ~= "NEAREST" and not PARTS[def.corner] then error("Register: unknown corner " .. tostring(def.corner), 2) end
   local storage = def.storage
   if storage ~= nil and type(storage) ~= "function" and not (type(storage) == "table" and type(storage.get) == "function") then
     error("Register: storage must be a function, or a table with get and set", 2)
@@ -414,6 +447,7 @@ function Handle:Moved() return self:_Keep("Moved") end
 
 function Handle:_Keep(event)
   if self._dead or not self._frame then return false end
+  if event == "Moved" then self._kept = nil end -- (chosen again)
   local spot = self:GetSpot()
   if spot then self:_Save(spot) end
   self:_Place() -- (an unreadable spot isn't saved: back to the last one)
